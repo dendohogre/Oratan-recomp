@@ -646,7 +646,8 @@ struct DrawRecord {
   be<float> modelview[16];
   uint8_t unk_040[0x4C - 0x40];
   be<uint32_t> part;  // guest address of the model part, pointing at the part's +0x2C
-  uint8_t unk_050[0x60 - 0x50];
+  be<uint32_t> material;  // guest material descriptor for this draw
+  uint8_t unk_054[0x60 - 0x54];
   be<float> world[16];
   be<float> view[16];
   uint8_t unk_0E0[0x15C - 0xE0];

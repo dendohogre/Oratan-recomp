@@ -20,6 +20,8 @@
 #include "fullscreen_toggle.h"
 #include "game_files.h"
 #include "options_menu.h"
+#include "scene_capture.h"
+#include "vr.h"
 #include "relaunch.h"
 
 class OratanApp : public rex::ReXApp {
@@ -49,6 +51,11 @@ class OratanApp : public rex::ReXApp {
       }
     }
     config_path_ = paths.config_path;
+    oratan::scene_capture::Configure(paths.user_data_root / "captures", [this](std::string status) {
+      app_context().CallInUIThreadDeferred([this, status = std::move(status)] {
+        if (window()) window()->SetTitle(std::string(oratan::kWindowTitle) + "  |  " + status);
+      });
+    });
     // XBLA titles run as the trial unless the full-game license bit is set.
     rex::cvar::SetFlagByName("license_mask", "1");
   }
@@ -56,6 +63,7 @@ class OratanApp : public rex::ReXApp {
   // Use the Xenos GPU emulation plugin (rexgpu-xenos.dll) unless the user
   // picked something else with --gpu_plugin.
   void OnPreSetup(rex::RuntimeConfig& config) override {
+    oratan::vr::Configure();
     if (config.gpu_plugin.empty()) config.gpu_plugin = "xenos";
   }
 
@@ -67,10 +75,13 @@ class OratanApp : public rex::ReXApp {
   void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
     if (!window()) return;
     window()->SetTitle(oratan::kWindowTitle);
+    if (oratan::vr::Requested()) {
+      rex::ui::RegisterBind("bind_vr_recenter", "F8", "Recenter the seated VR view", oratan::vr::Recenter);
+    }
     fullscreen_toggle_.Attach(window(), config_path_);
     oratan::RememberStartupSettings();
     oratan::AttachDualMonitorWindow(window());
-    if (rex::cvar::Query<bool>("split_screen") && rex::cvar::Query<int>("split_display") == 2) {
+    if (!oratan::vr::Requested() && rex::cvar::Query<bool>("split_screen") && rex::cvar::Query<int>("split_display") == 2) {
       oratan::ApplyDualMonitorWindow(true);
     }
     // Developer: F9 saves a memory snapshot next to the exe (snapshots/).
@@ -95,7 +106,16 @@ class OratanApp : public rex::ReXApp {
     });
   }
 
+  bool OnWindowCloseRequested() override {
+    oratan::scene_capture::Shutdown();
+    oratan::vr::Shutdown();
+    return true;
+  }
+
   void OnShutdown() override {
+    oratan::scene_capture::Shutdown();
+    oratan::vr::Shutdown();
+    rex::ui::UnregisterBind("bind_vr_recenter");
     rex::ui::UnregisterBind("bind_options");
     rex::ui::UnregisterBind("bind_snapshot");
     options_.reset();
@@ -104,6 +124,15 @@ class OratanApp : public rex::ReXApp {
   }
 
  private:
+  void OnKeyDown(rex::ui::KeyEvent& event) override {
+    if (event.virtual_key() == rex::ui::VirtualKey::kF6) {
+      if (!event.prev_state()) oratan::scene_capture::Request();
+      event.set_handled(true);
+      return;
+    }
+    rex::ui::ProcessKeyEvent(event);
+  }
+
   std::filesystem::path config_path_;
   oratan::FullscreenToggle fullscreen_toggle_;
   std::unique_ptr<oratan::OptionsDialog> options_;

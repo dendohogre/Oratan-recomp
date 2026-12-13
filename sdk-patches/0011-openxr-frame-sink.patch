@@ -1,0 +1,120 @@
+diff --git a/include/rex/graphics/command_processor.h b/include/rex/graphics/command_processor.h
+index da8e432..0debdcb 100644
+--- a/include/rex/graphics/command_processor.h
++++ b/include/rex/graphics/command_processor.h
+@@ -243,6 +243,7 @@ class CommandProcessor {
+   // MicroEngine binary from PM4_ME_INIT
+   std::vector<uint32_t> me_bin_;
+ 
++  int32_t swap_view_tag_ = -1;
+   uint32_t counter_ = 0;
+ 
+   uint32_t primary_buffer_ptr_ = 0;
+diff --git a/include/rex/system/split_screen.h b/include/rex/system/split_screen.h
+index e1ee8c8..b0b080f 100644
+--- a/include/rex/system/split_screen.h
++++ b/include/rex/system/split_screen.h
+@@ -26,6 +26,8 @@ inline constexpr int32_t kNoView = -1;
+ // (0 = left, 1 = right) the next swapped frame was rendered from, or kNoView.
+ // Applies to the next VdSwap only; a later call before that swap replaces it.
+ void SetNextSwapView(int32_t view);
++// Consume the title tag for embedding in the swap packet.
++int32_t ConsumeNextSwapView();
+ 
+ // Called by VdSwap for every swap packet it writes: queues the view set by
+ // SetNextSwapView (kNoView if none) and clears it.
+diff --git a/src/graphics/command_processor.cpp b/src/graphics/command_processor.cpp
+index a744375..ca0bf1c 100644
+--- a/src/graphics/command_processor.cpp
++++ b/src/graphics/command_processor.cpp
+@@ -956,7 +956,8 @@ bool CommandProcessor::ExecutePacketType3_XE_SWAP(memory::RingBuffer* reader, ui
+   uint32_t frontbuffer_ptr = reader->ReadAndSwap<uint32_t>();
+   uint32_t frontbuffer_width = reader->ReadAndSwap<uint32_t>();
+   uint32_t frontbuffer_height = reader->ReadAndSwap<uint32_t>();
+-  reader->AdvanceRead((count - 4) * sizeof(uint32_t));
++  swap_view_tag_ = count == 5 ? reader->ReadAndSwap<int32_t>() : -1;
++  if (count != 5) reader->AdvanceRead((count - 4) * sizeof(uint32_t));
+ 
+   IssueSwap(frontbuffer_ptr, frontbuffer_width, frontbuffer_height);
+ 
+diff --git a/src/graphics/d3d12/command_processor.cpp b/src/graphics/d3d12/command_processor.cpp
+index 1875d81..7aca967 100644
+--- a/src/graphics/d3d12/command_processor.cpp
++++ b/src/graphics/d3d12/command_processor.cpp
+@@ -1962,10 +1962,7 @@ void D3D12CommandProcessor::OnGammaRampPWLValueWritten() {
+ void D3D12CommandProcessor::IssueSwap(uint32_t frontbuffer_ptr, uint32_t frontbuffer_width,
+                                       uint32_t frontbuffer_height) {
+   SCOPE_profile_cpu_f("gpu");
+-  // Split screen: which view this swap was rendered from, if the title tagged
+-  // it. Popped first, exactly once per swap, so tags stay in order even when
+-  // the swap is skipped below.
+-  int32_t split_view = rex::system::split_screen::PopSwapTag();
++  int32_t split_view = swap_view_tag_;
+   // Shadow mapping matrices are per frame.
+   shadow_pass_matrices_.clear();
+   shadow_pass_matrices_used_.clear();
+@@ -2423,8 +2420,18 @@ void D3D12CommandProcessor::IssueSwap(uint32_t frontbuffer_ptr, uint32_t frontbu
+         // presenter so it can submit its own commands for displaying it to the
+         // queue.
+         SubmitBarriers();
+-        EndSubmission(true);
+-        return true;
++        if (EndSubmission(true)) {
++          // Title-owned consumers submit work on the same direct queue and
++          // return the borrowed texture to its original state before returning.
++          using FrameSink = void (*)(ID3D12Device*, ID3D12CommandQueue*, ID3D12Resource*,
++                                     D3D12_RESOURCE_STATES, int32_t);
++          static auto sink = reinterpret_cast<FrameSink>(
++              GetProcAddress(GetModuleHandleW(nullptr), "OratanOpenXRFrame"));
++          if (sink) sink(device, provider.GetDirectQueue(), guest_output_resource,
++                         ui::d3d12::D3D12Presenter::kGuestOutputInternalState, swap_view_tag_);
++        }
++        // The headset receives both eyes. Publish the left eye on the monitor.
++        return swap_view_tag_ < 16 || (swap_view_tag_ & 1) == 0;
+       });
+ 
+   // End the frame even if did not present for any reason (the image refresher
+diff --git a/src/kernel/xboxkrnl/xboxkrnl_video.cpp b/src/kernel/xboxkrnl/xboxkrnl_video.cpp
+index af9ca46..407f9c0 100644
+--- a/src/kernel/xboxkrnl/xboxkrnl_video.cpp
++++ b/src/kernel/xboxkrnl/xboxkrnl_video.cpp
+@@ -498,11 +498,6 @@ void VdSwap_entry(mapped_void buffer_ptr,      // ptr into primary ringbuffer
+   uint32_t offset = 0;
+   auto dwords = buffer_ptr.as_array<uint32_t>();
+ 
+-  // Split screen: queue this swap's view tag (see rex/system/split_screen.h).
+-  // Done here, where the swap packet is written, so the GPU backend pops
+-  // exactly one tag per swap.
+-  rex::system::split_screen::OnGuestSwap();
+-
+   // Write in the GPU texture fetch.
+   dwords[offset++] =
+       xenos::MakePacketType0(rex::graphics::XE_GPU_REG_SHADER_CONSTANT_FETCH_00_0, 6);
+@@ -513,12 +508,13 @@ void VdSwap_entry(mapped_void buffer_ptr,      // ptr into primary ringbuffer
+   dwords[offset++] = gpu_fetch.dword_4;
+   dwords[offset++] = gpu_fetch.dword_5;
+ 
+-  dwords[offset++] = xenos::MakePacketType3(xenos::PM4_XE_SWAP, 4);
++  dwords[offset++] = xenos::MakePacketType3(xenos::PM4_XE_SWAP, 5);
+   dwords[offset++] = rex::graphics::xenos::kSwapSignature;
+   dwords[offset++] = frontbuffer_physical_address;
+ 
+   dwords[offset++] = *width;
+   dwords[offset++] = *height;
++  dwords[offset++] = uint32_t(rex::system::split_screen::ConsumeNextSwapView());
+ 
+   // Fill the rest of the buffer with NOP packets.
+   for (uint32_t i = offset; i < 64; i++) {
+diff --git a/src/system/split_screen.cpp b/src/system/split_screen.cpp
+index 4ad3bf4..f40613d 100644
+--- a/src/system/split_screen.cpp
++++ b/src/system/split_screen.cpp
+@@ -29,6 +29,8 @@ constexpr size_t kMaxQueued = 16;
+ 
+ void SetNextSwapView(int32_t view) { g_next_view.store(view, std::memory_order_relaxed); }
+ 
++int32_t ConsumeNextSwapView() { return g_next_view.exchange(kNoView, std::memory_order_relaxed); }
++
+ void OnGuestSwap() {
+   const int32_t view = g_next_view.exchange(kNoView, std::memory_order_relaxed);
+   std::lock_guard lock(g_mutex);

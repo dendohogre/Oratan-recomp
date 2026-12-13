@@ -36,6 +36,15 @@ Already-extracted files (`default.xex` and the `media` folder) work too.
 ### Controls
 
 - Xbox controllers work as on the console.
+- **F6** captures the current battle as an editable 3D scene in VR or desktop
+  mode. Each press saves a posed snapshot in a new folder under
+  `Documents/Virtual-On OT/captures`. The game window title shows when it is ready.
+  In Blender, choose **File → Import → Wavefront (.obj)** and select `scene.obj`.
+  Keep `scene.mtl` and the texture files beside it. Use Material Preview to see the colors.
+  For a one-click import, double-click **Open Textured Capture.bat** beside the
+  game, or drag a capture folder onto it. It opens `scene-textured.blend` in
+  Blender with the capture's textures packed and Material Preview selected.
+  The meshes cover the current battle draw list. HUD elements and screen effects are omitted.
 - **F1** opens Options (resolution, anti-aliasing, anisotropic filtering, VSync,
   fullscreen, local versus).
 - **Alt+Enter** switches between fullscreen and a window. To move the game to
@@ -64,6 +73,32 @@ With a native resolution:
 
 All native modes run at 60 fps on a mid-range DirectX 12 graphics card (tested
 on an RTX 2080, including 4K).
+
+### Third-person VR on Windows
+
+Run **Start VR.bat** in the OpenXR build. With SteamVR as the active OpenXR
+runtime, connect the headset and wake it before launch. Keep using the Xbox
+controller. Press **F8** while looking straight ahead to recenter. The menus
+appear on a seated virtual screen. Battles use the original chase camera,
+with separate views for each eye. You can turn all the way around or lean to
+look around the arena while your controller continues to steer the robot.
+The monitor shows the left eye during combat.
+
+The launcher also works in an `OpenXR` subfolder of a desktop installation
+with an extracted game in its `assets` directory. Launching the executable
+without `--openxr=true` uses the desktop mode.
+
+Two settings in `Virtual-On OT.toml` control VR rendering:
+
+- `vr_render_scale` sets headset image dimensions relative to the OpenXR
+  recommendation (default 0.65). The F1 resolution controls the source image.
+- `vr_units_per_meter` converts tracking distances and eye separation to game
+  units (default 10). Larger values make the arena look smaller.
+
+The runtime log reports the headset GPU, eye image dimensions, first stereo
+pair and frame timing. If a session cannot start, the game logs the OpenXR
+error and continues on the monitor. A developer can launch with
+`--vr_stereo_preview=true` to inspect both battle eyes on a monitor.
 
 ### Local two-player versus (experimental)
 
@@ -194,6 +229,14 @@ Only needed if you want to work on the project.
    `build.bat` does the same and also finds portable tools in a sibling
    `..\tools\` folder.
 5. `python tools/package_release.py <version>` makes the release zip.
+
+For a VR build, apply SDK patches through `0011-openxr-frame-sink.patch`
+and use the Khronos Windows x64 OpenXR loader development package. Add
+`-DORATAN_OPENXR=ON -DOpenXR_DIR=<package>/x64/lib/cmake/openxr` to the game
+configure command. The build copies `openxr_loader.dll` beside the executable.
+A clean source tree needs a code-generation pass before the first game build:
+run `rexglue codegen oratan_manifest.toml` after putting the game in `assets`,
+then configure the game.
 
 | Path | What |
 |---|---|
