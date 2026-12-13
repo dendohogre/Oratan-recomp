@@ -76,17 +76,28 @@ on an RTX 2080, including 4K).
 
 ### Third-person VR on Windows
 
-Run **Start VR.bat** in the OpenXR build. With SteamVR as the active OpenXR
-runtime, connect the headset and wake it before launch. Keep using the Xbox
-controller. Press **F8** while looking straight ahead to recenter. The menus
-appear on a seated virtual screen. Battles use the original chase camera,
-with separate views for each eye. You can turn all the way around or lean to
-look around the arena while your controller continues to steer the robot.
-The monitor shows the left eye during combat.
+#### How to launch
 
-The launcher also works in an `OpenXR` subfolder of a desktop installation
-with an extracted game in its `assets` directory. Launching the executable
-without `--openxr=true` uses the desktop mode.
+1. Use a Windows 10 or 11 64-bit PC with a DirectX 12 GPU, a connected and
+   awake OpenXR headset, and a working OpenXR runtime. For SteamVR, set SteamVR
+   as the active OpenXR runtime in SteamVR's settings and start SteamVR first.
+2. Download and unzip an OpenXR-enabled game build. If you are building from
+   source, follow [Building from source](#building-from-source) and its OpenXR
+   notes below.
+3. Put your own Xbox Live Arcade game package or extracted game files in the
+   build's `assets` folder as described in [Adding your game](#adding-your-game).
+4. Double-click **Start VR.bat**. It starts `oratan.exe` with OpenXR enabled.
+   The launcher also finds an `assets` folder in the parent directory, which
+   is useful when the VR build is in an `OpenXR` subfolder beside a desktop
+   build. To start in desktop mode, run `oratan.exe` directly.
+5. Use the Xbox controller as usual. The original third-person chase camera
+   frames each battle eye. Move or turn your head to look around the arena.
+   Press **F8** while facing forward to recenter the seated view. Menus appear
+   on a virtual screen, and the monitor mirrors the left eye during battle.
+
+If the headset session does not start, check that the headset is awake and the
+intended OpenXR runtime is running. The game writes details to its log and
+continues in desktop mode if OpenXR initialization fails.
 
 Two settings in `Virtual-On OT.toml` control VR rendering:
 
@@ -96,9 +107,35 @@ Two settings in `Virtual-On OT.toml` control VR rendering:
   units (default 10). Larger values make the arena look smaller.
 
 The runtime log reports the headset GPU, eye image dimensions, first stereo
-pair and frame timing. If a session cannot start, the game logs the OpenXR
-error and continues on the monitor. A developer can launch with
-`--vr_stereo_preview=true` to inspect both battle eyes on a monitor.
+pair and frame timing. A developer can launch with `--vr_stereo_preview=true`
+to inspect both battle eyes on a monitor without a headset.
+
+#### What changed in this fork
+
+The VR version keeps the original Xbox 360 recompilation and adds a Windows
+OpenXR rendering path around it:
+
+1. OpenXR session and frame handling locate the headset's two predicted eye
+   poses and acquire per-eye images from the runtime.
+2. The ReXGlue D3D12 renderer reports each finished eye image through the
+   `0011-openxr-frame-sink.patch` SDK patch. The VR code copies the images into
+   OpenXR swapchains and submits them as a projection layer.
+3. During battles, the existing game draw runs once per eye using the original
+   chase camera combined with that eye's head pose and field of view. Gameplay
+   continues to update once per frame, and the Xbox controller still drives
+   the game.
+4. The original frustum culling is adjusted for the tracked eye direction so
+   objects remain visible when looking to the sides or behind. Menus are shown
+   on a seated virtual screen, and F8 recenters the view.
+5. CMake adds an opt-in OpenXR build, packages the OpenXR loader and VR
+   launcher, and exposes rendering scale and world scale settings.
+
+For a source build, apply the SDK patches through
+`0011-openxr-frame-sink.patch`, install the Khronos Windows x64 OpenXR loader
+development package, and configure with `-DORATAN_OPENXR=ON` and
+`-DOpenXR_DIR=<package>/x64/lib/cmake/openxr`. The build places
+`openxr_loader.dll` beside the executable. Then package the build using the
+usual release script. The `Start VR.bat` launcher is included in OpenXR builds.
 
 ### Local two-player versus (experimental)
 
