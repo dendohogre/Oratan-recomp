@@ -153,11 +153,6 @@ fs::path LocateGameFiles(const fs::path& exe_dir, std::string* error) {
   for (const auto& dir : candidates) {
     if (auto found = FindExtracted(dir); !found.empty()) return fs::weakly_canonical(found);
   }
-  // An OpenXR build installed beside the existing game can share its assets.
-  if (exe_dir.filename() == "OpenXR") {
-    if (auto found = FindExtracted(exe_dir.parent_path() / "assets"); !found.empty())
-      return fs::weakly_canonical(found);
-  }
   for (const auto& dir : candidates) {
     if (auto package = FindPackage(dir); !package.empty()) {
       if (!ExtractPackage(package, dir, error)) return {};

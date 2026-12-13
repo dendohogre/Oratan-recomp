@@ -51,13 +51,6 @@ Controls:
              2560x1440 / 3840x2160), anti-aliasing, anisotropic filtering,
              VSync, fullscreen, local versus, System Link, Xbox LIVE modes
   Alt+Enter  Switch between fullscreen and a window
-  F6         Capture the current battle as a textured 3D scene for Blender.
-             Open Documents/Virtual-On OT/captures and choose the new folder.
-             In Blender use File > Import > Wavefront (.obj) and select scene.obj.
-             Keep the .mtl and texture files together with the OBJ.
-             Double-click Open Textured Capture.bat to open the latest capture
-             in Material Preview with the textures packed into a .blend file.
-             Drag an older capture folder onto the launcher to open that one.
   LB / RB    In Training: on the stage select, show the hidden stages
              (Distorted Shrine, Tangram); on the character select, with the
              cursor on AJIM, switch that slot to BRADTOS
@@ -120,31 +113,17 @@ def main() -> int:
     if stage.exists():
         shutil.rmtree(stage)
     (stage / "assets").mkdir(parents=True)
-    (stage / "tools").mkdir()
-    shutil.copy2(ROOT / "Open Textured Capture.bat", stage)
-    shutil.copy2(ROOT / "tools" / "blender_capture.py", stage / "tools")
 
     for name in BINARIES:
         src = BUILD / name
         if not src.exists():
             sys.exit(f"missing {src}; build the release preset first")
         shutil.copy2(src, stage / name)
-    vr = "ORATAN_OPENXR:BOOL=ON" in (BUILD / "CMakeCache.txt").read_text(encoding="utf-8").splitlines()
-    if vr:
-        for name in ("openxr_loader.dll", "Start VR.bat"):
-            shutil.copy2(BUILD / name, stage / name)
-        shutil.copy2(ROOT / "sdk-patches" / "LICENSE-OpenXR.txt", stage)
-        (stage / "Virtual-On OT.toml").write_text(
-            "native_render_targets = true\nnative_resolution = 900\nnative_msaa = 1\n"
-            "native_shadows = false\n", encoding="utf-8")
     for name in VC_RUNTIME:
         shutil.copy2(find_vc_runtime(name), stage / name)
 
     (stage / "assets" / "HOW TO ADD THE GAME.txt").write_text(ASSETS_TXT, newline="\r\n")
-    readme = README_TXT.format(version=version)
-    if vr:
-        readme += "\nVR: Wake your headset and run Start VR.bat. Use the Xbox controller. F8 recenters.\n"
-    (stage / "README.txt").write_text(readme, newline="\r\n")
+    (stage / "README.txt").write_text(README_TXT.format(version=version), newline="\r\n")
     (stage / "allow-firewall.bat").write_text(FIREWALL_BAT, newline="\r\n")
 
     out = ROOT / "dist" / f"Oratan-recomp-{version}-win64.zip"

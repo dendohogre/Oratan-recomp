@@ -18,8 +18,6 @@ set(ORATAN_SOURCES
     src/stl_compat.cpp
     src/debug_tools.cpp
     src/frame_stats.cpp
-    src/scene_capture.cpp
-    src/scene_capture_writer.cpp
     src/options_menu.cpp
     src/settings.cpp
     src/dual_monitor.cpp
@@ -60,24 +58,6 @@ else()
 endif()
 
 rexglue_setup_target(oratan GPU_PLUGINS xenos)
-
-option(ORATAN_OPENXR "Build third-person VR support for Windows D3D12" OFF)
-if(ORATAN_OPENXR)
-    if(NOT WIN32)
-        message(FATAL_ERROR "Oratan OpenXR requires the Windows D3D12 renderer")
-    endif()
-    find_package(OpenXR REQUIRED CONFIG)
-    target_sources(oratan PRIVATE src/vr.cpp src/vr_graphics.cpp)
-    target_compile_definitions(oratan PRIVATE ORATAN_OPENXR=1)
-    target_link_libraries(oratan PRIVATE OpenXR::openxr_loader d3d11 d3d12 dxgi d3dcompiler delayimp)
-    target_link_options(oratan PRIVATE "LINKER:/delayload:openxr_loader.dll")
-    add_custom_command(TARGET oratan POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "$<TARGET_FILE:OpenXR::openxr_loader>" "$<TARGET_FILE_DIR:oratan>"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${CMAKE_CURRENT_SOURCE_DIR}/Start VR.bat" "$<TARGET_FILE_DIR:oratan>"
-        VERBATIM)
-endif()
 
 if(WIN32)
     target_link_libraries(oratan PRIVATE ws2_32 shell32)  # netplay sockets; relaunch argv

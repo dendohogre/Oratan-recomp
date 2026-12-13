@@ -22,7 +22,6 @@
 #include "netplay.h"
 #include "game_memory.h"
 #include "local_versus.h"
-#include "vr.h"
 
 #include <cstdint>
 #include <string>
@@ -154,38 +153,24 @@ REX_HOOK_RAW(sub_82123758) {
   // also run in the battle module but are drawn once, full screen.
   const bool fighting = g && game::IsFightInProgress(*g, module);
   // Netplay: each machine shows its own player's view instead.
-  const auto local_side = fighting && oratan::NetplayActive() ? NetplayLocalSide(base) : -1;
-  bool vr = false;
-  if (fighting && oratan::vr::Requested()) {
-    const int side = local_side == 1 || g->camera_view == game::CameraView::kRobot2 ? 1 : 0;
-    // The original per-robot camera looks along positive Z in game space.
-    // Project the opponent position through the selected row-vector view.
-    const auto* camera = reinterpret_cast<const game::be<float>*>(
-        reinterpret_cast<const uint8_t*>(g) + side * 192);
-    const auto& target = g->robots[1 - side].position;
-    const float depth = target.x * camera[2] + target.y * camera[6] +
-                        target.z * camera[10] + camera[14];
-    vr = oratan::vr::BeginBattle(depth);
-  }
-  const bool split = REXCVAR_GET(split_screen) && !oratan::vr::Requested();
-  const bool active = vr || (split && fighting && !oratan::NetplayActive());
+  const bool active = REXCVAR_GET(split_screen) && fighting && !oratan::NetplayActive();
   // Layout for the GPU side to compose with (runtime state, cheap to refresh).
   const int32_t display = REXCVAR_GET(split_display);
-  rex::system::split_screen::SetLayout(!vr && display == 0 ? rex::system::split_screen::Layout::kStaggered
+  rex::system::split_screen::SetLayout(display == 0 ? rex::system::split_screen::Layout::kStaggered
                                                     : rex::system::split_screen::Layout::kSideBySide);
   // One monitor per player: everything outside split battles is shown on both
   // (only once the window really spans two monitors or is the movable window,
   // so a failed switch on one monitor doesn't halve every menu).
-  rex::system::split_screen::SetMirrorUntagged(split &&
+  rex::system::split_screen::SetMirrorUntagged(REXCVAR_GET(split_screen) &&
                                                oratan::DualMonitorActive());
   static int last_state = -1;
-  const int state = (vr ? 16 : 0) | (split ? 8 : 0) | (g ? 4 : 0) |
+  const int state = (REXCVAR_GET(split_screen) ? 8 : 0) | (g ? 4 : 0) |
                     (game::IsBattleModule(module) ? 2 : 0) | (fighting ? 1 : 0);
   if (state != last_state) {
-    REXLOG_INFO("battle view: split_screen={} game={:08X} module={} scene={} step={:#x} -> {}",
+    REXLOG_INFO("split_screen: enabled={} game={:08X} module={} scene={} step={:#x} -> {}",
                 REXCVAR_GET(split_screen), game::LoadGuestAddress(base, game::kGamePointer),
                 int(module), g ? int(g->scene) : -1, g ? int(g->scene_step) : -1,
-                vr ? "stereo" : (active ? "split" : "normal"));
+                active ? "split" : "normal");
     last_state = state;
     // The game waits for one vertical blank per presented frame; drawing every
     // view per tick needs that many vblanks per tick to keep normal speed.
@@ -225,17 +210,11 @@ REX_HOOK_RAW(sub_82123758) {
       LocalVersusOn() ? game::CameraView::kRobot2 : game::CameraView::kLiveMonitor};
   const bool swap = REXCVAR_GET(split_swap_sides);
   for (int32_t view = 0; view < rex::system::split_screen::kViewCount; ++view) {
-    if (vr) {
-      oratan::vr::SelectEye(view);
-      camera = local_side == 1 ? game::CameraView::kRobot2 : saved_camera;
-    } else {
-      camera = cameras[swap ? 1 - view : view];
-    }
+    camera = cameras[swap ? 1 - view : view];
     g_drawing_view = view;
     ctx = saved_ctx;
     __imp__sub_82123758(ctx, base);
   }
-  if (vr) oratan::vr::EndBattle();
   camera = saved_camera;
   g_drawing_view = rex::system::split_screen::kNoView;
 }
@@ -246,10 +225,7 @@ namespace oratan {
 // view being drawn. VdSwap queues it with the swap itself, so a present that
 // returns without swapping cannot shift later tags onto the wrong side (see
 // rex/system/split_screen.h).
-void TagSwap() {
-  const int32_t eye = vr::SwapTag();
-  rex::system::split_screen::SetNextSwapView(eye >= 0 ? eye : g_drawing_view);
-}
+void TagSwap() { rex::system::split_screen::SetNextSwapView(g_drawing_view); }
 
 // View being drawn right now (split screen), or -1.
 int32_t CurrentDrawView() { return g_drawing_view; }

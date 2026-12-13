@@ -12,7 +12,6 @@
 
 #include "debug_tools.h"
 #include "game_memory.h"
-#include "scene_capture.h"
 
 #include <algorithm>
 #include <chrono>
@@ -103,7 +102,6 @@ REX_HOOK_RAW(sub_822D3180) {
   static uint32_t frame = 0;
   oratan::CheckWatches(base, frame++);
   oratan::CaptureIfRequested(base);
-  if (oratan::CurrentDrawView() <= 0) oratan::scene_capture::OnPresent(base);
   // Count game frames: in split screen each frame is presented once per
   // view, so only the first view's present counts.
   if (REXCVAR_GET(log_fps) && oratan::CurrentDrawView() <= 0) OnFrame();
